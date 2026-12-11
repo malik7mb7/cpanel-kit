@@ -256,5 +256,7 @@ test('removing a folder never changes the mode of a file that a link inside poin
     clearstatcache();
     ok(!file_exists("$dir/tree"), 'the folder is gone');
     same('keep', file_get_contents("$dir/outside.txt"), 'content of the linked file');
-    same(0644, fileperms("$dir/outside.txt") & 0777, 'mode of the linked file');
+    if (PHP_OS_FAMILY !== 'Windows') { // Windows keeps only a read-only flag, so file modes cannot be compared there.
+        same(0644, fileperms("$dir/outside.txt") & 0777, 'mode of the linked file');
+    }
 });
