@@ -1,0 +1,2 @@
+# This folder holds a command line tool. Never serve it on the web.
+Require all denied

@@ -7,7 +7,7 @@ Tools for cPanel shared hosting: deploy files with a checked backup and rollback
 > - It is tested only against a fake UAPI server, a fake `ssh` and temporary local folders.
 > - The response shapes come from the published cPanel OpenAPI document, not from a live account.
 > - The layout inside real cPanel backup archives is not verified.
-> - It was tested on Windows only, with PHP 8.2 and Node.js 24. The CI file for Linux and Windows has never run. The minimum versions, PHP 8.1 and Node.js 22, have not been tried.
+> - The tests pass in CI on Ubuntu and Windows with PHP 8.1 and 8.4 and Node.js 22 and 24. macOS is not tested.
 >
 > Make your first run a dry run on a test folder, and keep your own backup of the account.
 
@@ -62,9 +62,10 @@ php cpanel-kit.php deploy   --source DIR --target DIR [--apply]
 php cpanel-kit.php rollback --target DIR [--apply]
 php cpanel-kit.php status   --target DIR
 php cpanel-kit.php drill    BACKUP.tar.gz
+php cpanel-kit.php --version
 ```
 
-`--help` prints every option. Options can be written as `--name value` or `--name=value`.
+`--help` prints every option, and `--version` prints the version. Options can be written as `--name value` or `--name=value`.
 
 | Exit code | Meaning |
 |---|---|
@@ -86,7 +87,7 @@ php cpanel-kit.php drill    BACKUP.tar.gz
 | `--adopt` | `deploy` | off | Replaces files that this tool did not deploy. |
 | `--overwrite-changed` | `deploy` | off | Replaces files that were edited on the server. |
 | `--allow-handler-loss` | `deploy` | off | Allows a new `.htaccess` without the PHP handler block that cPanel added. |
-| `--keep N` | `deploy` | `5` | Number of backups to keep. |
+| `--keep N` | `deploy` | `5` | Number of backups to keep, a whole number from 1 to 999. |
 | `--label TEXT` | `deploy` | none | Note stored with the deploy, such as a commit id. |
 | `--discard-changes` | `rollback` | off | Also replaces files that were edited after the deploy. A copy is kept. |
 | `--backup ID` | `rollback` | none | Rolls back only if this is the backup that would be used. |
@@ -154,6 +155,7 @@ This was run after the first deploy. With `--json`, `status` also names the back
 - System folders of the account are refused as a target: every top-level folder whose name starts with a dot (such as `.ssh`, `.cpanel`, `.config` and `.cache`), and `etc`, `mail`, `Maildir`, `ssl`, `logs`, `tmp`, `public_ftp`, `lscache`, `perl5` and a few more.
 - A `--state-dir` that already holds other files is refused, because the tool writes and removes backups there. Use an empty or new folder.
 - The source, the target and the state folder must not contain one another. The state folder cannot be inside `public_html` or `www`. Do not put it inside another web folder either: only these two are checked.
+- The PHP tool does nothing when a web server runs it, and `php/.htaccess` denies web access to its folder. Still, do not place the `php` folder inside `public_html`.
 - Links in the source are refused. A link in the target on a path to be written stops the deploy.
 - A file that differs from the source and was not deployed by this tool is replaced only with `--adopt`.
 - A file that was already identical when first deployed is left as it is. A later change to it still needs `--adopt`, and the tool never removes it. Use `--adopt` once to hand such files over.
@@ -209,7 +211,7 @@ With `--discard-changes`, the edited files are first copied to `backups/<id>/dis
 
 ## Use it from .cpanel.yml
 
-cPanel's Git Version Control can run the tool after you deploy a repository. Copy the `php` folder of this project to `~/cpanel-kit` on the account, then add [examples/cpanel.yml](examples/cpanel.yml) as `.cpanel.yml` at the top of your website repository:
+cPanel's Git Version Control can run the tool after you deploy a repository. Copy the `php` folder of this project to `~/cpanel-kit` on the account (do not place it inside `public_html` or another web folder), then add [examples/cpanel.yml](examples/cpanel.yml) as `.cpanel.yml` at the top of your website repository:
 
 ```yaml
 ---
@@ -227,7 +229,7 @@ deployment:
 
 The Action packs your files on the runner, sends them over SSH to a temporary folder in the home folder of the account, runs the PHP tool there, and removes the temporary folder. It runs on Linux runners. The account needs SSH access with a shell, `mktemp`, `tar` and PHP 8.1 or newer.
 
-The repository has no release tag yet. Pin the Action to a commit you have read.
+Pin the Action to a release tag, such as `v0.1.0`, or to a commit you have read.
 
 ```yaml
 name: Deploy
@@ -256,7 +258,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: malik7mb7/cpanel-kit@main # pin to a release tag or commit
+      - uses: malik7mb7/cpanel-kit@v0.1.0 # a release tag or a commit you have read
         with:
           host: ${{ secrets.CPANEL_SSH_HOST }}
           port: ${{ secrets.CPANEL_SSH_PORT }}
@@ -443,7 +445,7 @@ These two archives were small test files made for this page, not backups from cP
 | Option | Default | What it does |
 |---|---|---|
 | `--require PATH` | none | A path that must be in the backup. Repeatable. |
-| `--max-age-days N` | off | Fails if the date in the file name is older. The date is read as UTC. |
+| `--max-age-days N` | off | Fails if the date in the file name is older, or more than one day in the future. The date is read as UTC. |
 | `--max-gb N` | `20` | Limit for everything the drill unpacks, including an inner `homedir.tar` and its content. At most `1000000`. |
 | `--workdir DIR` | system temp folder | Where to unpack. A folder inside `public_html` or `www` is refused. |
 | `--strict` | off | Treats warnings as failures. |

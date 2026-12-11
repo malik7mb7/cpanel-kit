@@ -514,3 +514,50 @@ test('--json output stays small for a very large plan and still tells the real c
     ok(strlen($text) < 400000, 'the output is small: ' . strlen($text));
     same([], snapshot($a['web']));
 });
+
+test('the command line script does nothing when a web server runs it', function () {
+    $script = dirname(__DIR__, 2) . '/php/cpanel-kit.php';
+    $source = (string) file_get_contents($script);
+    $guard = strpos($source, "if (PHP_SAPI !== 'cli')");
+    ok($guard !== false && $guard < strpos($source, 'require '), 'the PHP_SAPI check comes before anything is loaded');
+    $cgi = dirname(PHP_BINARY) . '/php-cgi' . (PHP_OS_FAMILY === 'Windows' ? '.exe' : '');
+    if (!is_file($cgi)) {
+        return; // php-cgi is not installed here; the text check above still runs
+    }
+    $env = getenv() + ['REDIRECT_STATUS' => '1', 'REQUEST_METHOD' => 'GET', 'GATEWAY_INTERFACE' => 'CGI/1.1',
+        'QUERY_STRING' => '--help', 'SCRIPT_FILENAME' => $script];
+    $process = proc_open([$cgi, '-d', 'register_argc_argv=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+    ok(is_resource($process), 'php-cgi starts');
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    proc_close($process);
+    ok(str_contains($out, 'Status: 404'), "answers 404: $out");
+    ok(!str_contains($out, 'cpanel-kit:'), 'prints no help or output of the tool');
+});
+
+test('--keep takes only a whole number from 1 to 999, and --version matches package.json', function () {
+    $a = account();
+    put($a['src'], ['index.php' => 'x']);
+    $run = static function (array $args): array {
+        $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 2) . '/php/cpanel-kit.php');
+        foreach ($args as $arg) {
+            $command .= ' ' . escapeshellarg($arg);
+        }
+        exec("$command 2>&1", $out, $code);
+        return [$code, implode("\n", $out)];
+    };
+    $base = ['deploy', '--source', $a['src'], '--home', $a['home'], '--target', 'public_html'];
+    foreach (['2.9', '0.5', '0', '1000', '1e2', '-1', ' 3'] as $keep) {
+        [$code, $out] = $run([...$base, '--keep', $keep]);
+        same(2, $code, "--keep '$keep': $out");
+        ok(str_contains($out, '--keep must be a whole number from 1 to 999'), "message for '$keep': $out");
+    }
+    same(0, $run([...$base, '--keep', '3'])[0]);
+    same(0, $run([...$base, '--keep=999'])[0]);
+
+    $package = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/package.json'), true);
+    foreach ([['--version'], ['status', '--version'], ['deploy', '--version', '--target', 'x']] as $args) {
+        [$code, $out] = $run($args);
+        same(0, $code, implode(' ', $args) . ": $out");
+        same($package['version'], $out, implode(' ', $args));
+    }
+});

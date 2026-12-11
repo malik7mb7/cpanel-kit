@@ -4,8 +4,17 @@ declare(strict_types=1);
 
 namespace CpanelKit;
 
+// This file is a command line tool. If a web server ever runs it, do nothing.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 require __DIR__ . '/src/deploy.php';
 require __DIR__ . '/src/drill.php';
+
+/** Also in package.json; a test checks that both say the same. */
+const VERSION = '0.1.0';
 
 const HELP = <<<'TXT'
 cpanel-kit: safe deploy, rollback and restore drill for cPanel hosting.
@@ -14,6 +23,7 @@ cpanel-kit: safe deploy, rollback and restore drill for cPanel hosting.
   php cpanel-kit.php rollback --target DIR [--apply]
   php cpanel-kit.php status   --target DIR
   php cpanel-kit.php drill    BACKUP.tar.gz
+  php cpanel-kit.php --version
 
 deploy, rollback and status:
   --target DIR          folder to deploy into, absolute or relative to home
@@ -28,7 +38,7 @@ deploy:
   --adopt               replace files that this tool did not deploy
   --overwrite-changed   replace files that were edited on the server
   --allow-handler-loss  allow dropping cPanel's PHP block from .htaccess
-  --keep N              backups to keep (default 5)
+  --keep N              backups to keep, 1 to 999 (default 5)
   --label TEXT          note stored with the deploy, such as a commit id
 
 rollback:
@@ -52,7 +62,7 @@ TXT;
 /** @return array{0:?string, 1:list<string>, 2:array<string, mixed>} */
 function parseArgs(array $argv): array
 {
-    $flags = ['apply', 'json', 'adopt', 'overwrite-changed', 'allow-handler-loss', 'discard-changes', 'strict', 'keep-files', 'allow-empty-web', 'allow-unmarked-dumps', 'help'];
+    $flags = ['apply', 'json', 'adopt', 'overwrite-changed', 'allow-handler-loss', 'discard-changes', 'strict', 'keep-files', 'allow-empty-web', 'allow-unmarked-dumps', 'help', 'version'];
     $values = ['target', 'source', 'home', 'state-dir', 'keep', 'label', 'backup', 'workdir', 'max-age-days', 'max-gb'];
     $lists = ['exclude', 'require'];
     $options = [];
@@ -190,12 +200,28 @@ function show(array $result, bool $json, string $command): void
     echo $result['passed'] ? "PASSED\n" : "FAILED\n";
 }
 
+/** --keep: a whole number from 1 to 999, the same rule as the GitHub Action. */
+function keep(array $options): ?int
+{
+    if (!isset($options['keep'])) {
+        return null;
+    }
+    if (!is_string($options['keep']) || preg_match('/^[1-9]\d{0,2}$/D', $options['keep']) !== 1) {
+        throw new \InvalidArgumentException('--keep must be a whole number from 1 to 999');
+    }
+    return (int) $options['keep'];
+}
+
 function main(array $argv): int
 {
     try {
         [$command, $words, $options] = parseArgs($argv);
         if (isset($options['help'])) {
             echo HELP, "\n";
+            return 0;
+        }
+        if (isset($options['version'])) {
+            echo VERSION, "\n";
             return 0;
         }
         if (!in_array($command, ['deploy', 'rollback', 'status', 'drill'], true)) {
@@ -231,7 +257,7 @@ function main(array $argv): int
         if (!isset($options['target'])) {
             throw new \InvalidArgumentException('--target is required.');
         }
-        $keep = positive($options, 'keep');
+        $keep = keep($options);
         $deployer = new Deployer([
             'home' => $options['home'] ?? (string) getenv('HOME'),
             'target' => $options['target'],
@@ -247,7 +273,7 @@ function main(array $argv): int
                 'adopt' => isset($options['adopt']),
                 'overwriteChanged' => isset($options['overwrite-changed']),
                 'allowHandlerLoss' => isset($options['allow-handler-loss']),
-                'keep' => $keep === null ? 5 : (int) $keep,
+                'keep' => $keep ?? 5,
                 'label' => $options['label'] ?? null,
             ]);
             show($result, $json, $command);

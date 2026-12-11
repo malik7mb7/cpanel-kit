@@ -29,5 +29,15 @@
     "mcp/",
     "php/",
     "examples/"
+  ],
+  "keywords": [
+    "cpanel",
+    "shared-hosting",
+    "deploy",
+    "rollback",
+    "backup",
+    "mcp",
+    "github-action",
+    "php"
   ]
 }

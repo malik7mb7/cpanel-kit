@@ -260,3 +260,15 @@ test('removing a folder never changes the mode of a file that a link inside poin
         same(0644, fileperms("$dir/outside.txt") & 0777, 'mode of the linked file');
     }
 });
+
+test('drill fails a backup whose file name has a date in the future', function () {
+    $dir = tempDir();
+    $archive = tarFile("$dir/" . NAME, goodEntries());
+    $made = Drill::timeFromName(NAME);
+    $result = drill($archive, ['maxAgeDays' => 7.0, 'now' => $made - 2 * 86400]);
+    same('fail', statuses($result)['age']);
+    $age = array_values(array_filter($result['checks'], static fn ($c) => $c['check'] === 'age'))[0];
+    ok(str_contains($age['detail'], 'The date in the file name is in the future'), $age['detail']);
+    // Less than a day ahead is allowed: the server clock and the time zone of the name may differ.
+    same('pass', statuses(drill($archive, ['maxAgeDays' => 7.0, 'now' => $made - 3600]))['age']);
+});

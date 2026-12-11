@@ -466,8 +466,13 @@ final class Drill
                     $add('age', 'fail', 'The file name has no cPanel backup date, so the age cannot be checked.');
                 } else {
                     $days = (($options['now'] ?? time()) - $made) / 86400;
-                    $add('age', $days <= $options['maxAgeDays'] ? 'pass' : 'fail',
-                        sprintf('Made %.1f days ago (limit %s).', $days, $options['maxAgeDays']));
+                    if ($days < -1) {
+                        // Up to a day ahead is allowed: the name may use another time zone than this computer.
+                        $add('age', 'fail', sprintf('The date in the file name is in the future (%.1f days ahead).', -$days));
+                    } else {
+                        $add('age', $days <= $options['maxAgeDays'] ? 'pass' : 'fail',
+                            sprintf('Made %.1f days ago (limit %s).', max(0.0, $days), $options['maxAgeDays']));
+                    }
                 }
             }
         } finally {
