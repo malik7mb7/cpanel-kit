@@ -1,0 +1,7 @@
+# For cPanel's own Git Version Control. Save as .cpanel.yml at the top of your
+# repository, after copying the "php" folder of cpanel-kit to ~/cpanel-kit.
+# Test the same command over SSH without --apply first.
+---
+deployment:
+  tasks:
+    - php $HOME/cpanel-kit/php/cpanel-kit.php deploy --source . --target public_html --apply

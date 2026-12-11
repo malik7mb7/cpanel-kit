@@ -1,0 +1,39 @@
+# Copy to .github/workflows/deploy.yml in the repository of your website.
+# It shows the plan on pull requests and deploys on pushes to main.
+name: Deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Pushes to main share one group and are never cancelled once running, so a
+# deploy is not stopped half way. A pull request check has its own group per
+# pull request, so it can never replace a deploy that is waiting.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'deploy-website' || format('plan-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Secrets are not given to pull requests from forks, so skip them.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: malik7mb7/cpanel-kit@main # pin to a release tag or commit
+        with:
+          host: ${{ secrets.CPANEL_SSH_HOST }}
+          port: ${{ secrets.CPANEL_SSH_PORT }}
+          user: ${{ secrets.CPANEL_SSH_USER }}
+          ssh-key: ${{ secrets.CPANEL_SSH_KEY }}
+          known-hosts: ${{ secrets.CPANEL_KNOWN_HOSTS }}
+          target: public_html
+          source: .
+          exclude: |
+            README.md
+            docs
+          apply: ${{ github.event_name == 'push' }}

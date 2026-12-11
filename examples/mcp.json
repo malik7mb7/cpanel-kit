@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cpanel": {
+      "command": "node",
+      "args": ["/path/to/cpanel-kit/mcp/server.mjs"],
+      "env": {
+        "CPANEL_HOST": "server.example.com",
+        "CPANEL_USER": "your-cpanel-user",
+        "CPANEL_API_TOKEN": "paste-your-token-here"
+      }
+    }
+  }
+}

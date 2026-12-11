@@ -1,0 +1,33 @@
+{
+  "name": "cpanel-kit",
+  "version": "0.1.0",
+  "description": "Safe tools for cPanel shared hosting: deploy from GitHub with backup and rollback, drill your backup restores, and inspect the account through a read-only MCP server.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "malik7mb7",
+  "homepage": "https://github.com/malik7mb7/cpanel-kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/malik7mb7/cpanel-kit.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test && php tests/php/run.php",
+    "test:node": "node --test",
+    "test:php": "php tests/php/run.php",
+    "readme:check": "node scripts/readme-check.mjs README.md"
+  },
+  "bin": {
+    "cpanel-kit-mcp": "mcp/server.mjs"
+  },
+  "files": [
+    "action/",
+    "action.yml",
+    "mcp/",
+    "php/",
+    "examples/"
+  ]
+}

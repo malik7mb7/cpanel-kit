@@ -1,0 +1,84 @@
+name: cpanel-kit deploy
+description: Deploy files to a cPanel account over SSH with a verified backup and rollback. Dry run unless apply is true.
+author: malik7mb7
+branding:
+  icon: upload-cloud
+  color: orange
+
+inputs:
+  host:
+    description: SSH host name of the hosting account.
+    required: true
+  port:
+    description: SSH port.
+    default: "22"
+  user:
+    description: cPanel user name.
+    required: true
+  ssh-key:
+    description: Private SSH key. Pass it from a repository secret.
+    required: true
+  known-hosts:
+    description: The server's host key lines, as in a known_hosts file. The connection is refused without a match.
+    required: true
+  target:
+    description: Folder to deploy into, relative to the home folder, for example public_html.
+    required: true
+  source:
+    description: Folder of this repository to deploy.
+    default: "."
+  command:
+    description: deploy or rollback.
+    default: deploy
+  apply:
+    description: Set to true to make the changes. Otherwise only the plan is shown.
+    default: "false"
+  adopt:
+    description: Replace files that this tool did not deploy.
+    default: "false"
+  overwrite-changed:
+    description: Replace files that were edited on the server.
+    default: "false"
+  allow-handler-loss:
+    description: Allow dropping the PHP handler block that cPanel wrote into .htaccess.
+    default: "false"
+  discard-changes:
+    description: For rollback, also replace files edited after the deploy. A copy is kept.
+    default: "false"
+  exclude:
+    description: Patterns that are never deployed, one per line.
+    default: ""
+  keep:
+    description: Number of backups to keep.
+    default: "5"
+  php:
+    description: PHP command on the server (8.1 or newer), for example /usr/local/bin/php.
+    default: php
+  health-url:
+    description: An https URL checked after the deploy. If it does not answer with success, the deploy is rolled back.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: node "$GITHUB_ACTION_PATH/action/run.mjs"
+      env:
+        CPK_HOST: ${{ inputs.host }}
+        CPK_PORT: ${{ inputs.port }}
+        CPK_USER: ${{ inputs.user }}
+        CPK_SSH_KEY: ${{ inputs.ssh-key }}
+        CPK_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        CPK_TARGET: ${{ inputs.target }}
+        CPK_SOURCE: ${{ inputs.source }}
+        CPK_COMMAND: ${{ inputs.command }}
+        CPK_APPLY: ${{ inputs.apply }}
+        CPK_ADOPT: ${{ inputs.adopt }}
+        CPK_OVERWRITE_CHANGED: ${{ inputs.overwrite-changed }}
+        CPK_ALLOW_HANDLER_LOSS: ${{ inputs.allow-handler-loss }}
+        CPK_DISCARD_CHANGES: ${{ inputs.discard-changes }}
+        CPK_EXCLUDE: ${{ inputs.exclude }}
+        CPK_KEEP: ${{ inputs.keep }}
+        CPK_PHP: ${{ inputs.php }}
+        CPK_HEALTH_URL: ${{ inputs.health-url }}
+        CPK_LABEL: ${{ github.sha }}
