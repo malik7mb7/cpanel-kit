@@ -208,6 +208,10 @@ function main(array $argv): int
                 throw new \InvalidArgumentException('drill needs one backup file.');
             }
             $maxGb = positive($options, 'max-gb') ?? 20.0;
+            // Larger values do not fit in an integer and would turn into a negative limit.
+            if ($maxGb > 1000000) {
+                throw new \InvalidArgumentException('--max-gb must be at most 1000000');
+            }
             $result = (new Drill((int) ($maxGb * 1024 ** 3)))->run($words[0], [
                 'workdir' => $options['workdir'] ?? null,
                 'keep' => isset($options['keep-files']),

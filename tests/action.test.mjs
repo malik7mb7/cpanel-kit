@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { InputError, parseResult, phpCommand, quote, readInputs, run, sshArgs } from "../action/run.mjs";
+import { InputError, parseResult, phpCommand, quote, readInputs, report, run, sourceFolder, sshArgs } from "../action/run.mjs";
 
 // On Windows a bare "bash" may be the Linux subsystem, so name Git's shell.
 const SHELL = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
@@ -78,6 +78,7 @@ test("apply deploys, and the rollback command puts the files back", { skip }, as
     assert.ok(s.lines.some((line) => line.includes("index.html was changed after the deploy")), s.lines.join("\n"));
     writeFileSync(`${s.home}/public_html/index.html`, "new page");
     assert.equal(await s.go({ CPK_COMMAND: "rollback", CPK_APPLY: "true" }), 0, s.lines.join("\n"));
+    assert.match(s.lines.at(-1), /^Rolled back using backup \d{6}-/, "a rollback does not claim to make a backup");
     assert.equal(readFileSync(`${s.home}/public_html/index.html`, "utf8"), "old page");
     assert.deepEqual(s.uploads(), []);
   } finally {
@@ -191,4 +192,87 @@ test("a PHP warning on stdout does not make an applied deploy look failed, and t
   } finally {
     s.cleanup();
   }
+});
+
+test("the result is found even when something else is printed after it", () => {
+  const json = JSON.stringify({ applied: true, backup: "000001-x", changes: [{ path: "a", action: "create" }] }, null, 2);
+  assert.equal(parseResult(`${json}\nlogout\n`).backup, "000001-x");
+  assert.equal(parseResult(`Banner {x}\n${json}\nConnection to host closed.\n}\n`).backup, "000001-x");
+  assert.equal(parseResult(`{\n"a": 1\n}\nnoise\n${json}\nbye\n`).backup, "000001-x", "the last block wins");
+});
+
+test("text after the JSON does not make an applied deploy look failed", { skip }, async () => {
+  const s = setup();
+  try {
+    const trailing = () => (command, input) => {
+      s.commands.push(command);
+      const result = spawnSync(SHELL, ["-c", command], { input, env: { ...process.env, HOME: s.home } });
+      let stdout = result.stdout.toString();
+      if (command.includes("cpanel-kit.php")) stdout += "Thank you for using this host.\n";
+      return { code: result.status, stdout, stderr: result.stderr.toString() };
+    };
+    const bad = async () => ({ ok: false });
+    const code = await s.go({ CPK_APPLY: "true", CPK_HEALTH_URL: "https://example.com/health" }, { connect: trailing, fetcher: bad });
+    assert.equal(code, 1);
+    assert.ok(s.lines.includes("Rolled back."), s.lines.join("\n"));
+    assert.deepEqual(readdirSync(`${s.home}/public_html`), []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a rollback report names the backup it used, in the words of the PHP tool", () => {
+  const lines = [];
+  report({ applied: true, backup: "000002-b", restored: ["index.html"], removed: [], discarded: [] }, (l) => lines.push(l), "rollback");
+  assert.deepEqual(lines, ["  restore index.html", "Rolled back using backup 000002-b."]);
+  lines.length = 0;
+  report({ applied: false, backup: "000002-b", restored: [], removed: [], discarded: [] }, (l) => lines.push(l), "rollback");
+  assert.match(lines.at(-1), /^Dry run for backup 000002-b: nothing was changed/);
+});
+
+test("the source must stay inside the workspace", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "cpk-src-")));
+  try {
+    mkdirSync(join(root, "workspace", "site"), { recursive: true });
+    mkdirSync(join(root, "outside"));
+    const env = { GITHUB_WORKSPACE: join(root, "workspace") };
+    assert.equal(sourceFolder(env, "site"), join(root, "workspace", "site"));
+    assert.equal(sourceFolder(env, "."), join(root, "workspace"));
+    for (const bad of ["..", "../outside", join(root, "outside"), "site/../../outside"]) {
+      assert.throws(() => sourceFolder(env, bad), /inside the workspace/, bad);
+    }
+    assert.throws(() => sourceFolder(env, "missing"), /not a folder/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a deploy from outside the workspace is refused before anything is sent", async () => {
+  const commands = [];
+  const connect = () => (command) => {
+    commands.push(command);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  await assert.rejects(() => run({ ...base, GITHUB_WORKSPACE: process.cwd(), CPK_SOURCE: ".." }, { connect, log() {} }), /inside the workspace/);
+  assert.equal(commands.length, 0);
+});
+
+test("ssh gives up on a connection that goes silent", () => {
+  const args = sshArgs(readInputs(base), "/tmp/key", "/tmp/hosts", "true");
+  assert.ok(args.includes("ServerAliveInterval=30"));
+  assert.ok(args.includes("ServerAliveCountMax=4"));
+});
+
+test("a cleanup that cannot run does not hide the error of the run", async () => {
+  let calls = 0;
+  const connect = () => (command) => {
+    calls++;
+    if (command.startsWith("umask")) return { code: 0, stdout: "/home/demo/.cpanel-kit-upload.abcd1234\n", stderr: "" };
+    if (command.startsWith("rm ")) throw new Error("Cannot run ssh: EPIPE");
+    return { code: 3, stdout: "", stderr: "tar: broken" };
+  };
+  const lines = [];
+  await assert.rejects(() => run({ ...base, CPK_COMMAND: "rollback" }, { connect, log: (l) => lines.push(l) }), /exit 3\): tar: broken/);
+  assert.ok(lines.some((l) => l.startsWith("Warning: the upload folder could not be removed")));
+  assert.equal(calls, 3);
 });

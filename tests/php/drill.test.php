@@ -215,3 +215,46 @@ test('drill fails a required file that is empty', function () {
     same('pass', statuses(drill($archive, ['require' => ['homedir/public_html/ok.php']]))['required']);
     same('fail', statuses(drill($archive, ['require' => ['homedir/empty']]))['required']);
 });
+
+test('drill fails an extended header with a size that is not plain digits', function () {
+    $dir = tempDir();
+    foreach (['-1', '1e3', '12abc'] as $bad) {
+        $record = " size=$bad\n";
+        $record = (strlen($record) + 2) . $record;
+        $entries = goodEntries();
+        array_splice($entries, 2, 0, [tarEntry('PaxHeaders/x', $record, 'x')]);
+        $result = drill(tarFile("$dir/pax.tar.gz", $entries));
+        same('fail', statuses($result)['archive'], "size=$bad");
+        ok(str_contains($result['checks'][0]['detail'], 'invalid size'), "message for size=$bad: {$result['checks'][0]['detail']}");
+    }
+    $record = " size=13\n";
+    $entries = goodEntries();
+    array_splice($entries, 2, 0, [tarEntry('PaxHeaders/x', (strlen($record) + 2) . $record, 'x')]);
+    same(true, drill(tarFile("$dir/ok.tar.gz", $entries))['passed'], 'a plain pax size still works');
+});
+
+test('drill refuses a --max-gb that does not fit in an integer', function () {
+    $dir = tempDir();
+    $archive = tarFile("$dir/" . NAME, goodEntries());
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__, 2) . '/php/cpanel-kit.php')
+        . ' drill ' . escapeshellarg($archive) . ' --workdir ' . escapeshellarg($dir);
+    exec("$command --max-gb 10000000000 2>&1", $out, $code);
+    same(2, $code, 'exit code: ' . implode(' ', $out));
+    ok(str_contains(implode("\n", $out), 'at most'), implode(' ', $out));
+    exec("$command --max-gb 1000000 2>&1", $out2, $code2);
+    same(0, $code2, 'the largest allowed value works: ' . implode(' ', $out2));
+});
+
+test('removing a folder never changes the mode of a file that a link inside points to', function () {
+    $dir = tempDir();
+    put($dir, ['outside.txt' => 'keep', 'tree/inner.txt' => 'x']);
+    chmod("$dir/outside.txt", 0644);
+    if (!@symlink("$dir/outside.txt", "$dir/tree/link")) {
+        return; // This system cannot make file links without special rights.
+    }
+    \CpanelKit\removeTree("$dir/tree");
+    clearstatcache();
+    ok(!file_exists("$dir/tree"), 'the folder is gone');
+    same('keep', file_get_contents("$dir/outside.txt"), 'content of the linked file');
+    same(0644, fileperms("$dir/outside.txt") & 0777, 'mode of the linked file');
+});

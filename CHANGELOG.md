@@ -23,3 +23,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A `--state-dir` that holds other files is refused.
 - Every top-level dot folder and more system folders are refused as a target.
 - `--json` output is cut at 2000 entries per list, so huge deploys no longer overflow the runner buffer.
+- The Action also reads the result when the server prints text after it, so an applied deploy is not reported as failed and the health check rollback still runs.
+- The Action refuses a `source` outside the workspace, also through a link, so files of the runner are never sent.
+- The Action reports a rollback as "Rolled back using backup …", like the PHP tool, instead of "Done. Backup: …".
+- The Action ends an SSH connection that goes silent, and a failing cleanup no longer hides the error of the run.
+- Cleaning up removes a link without changing the mode of the file it points to.
+- The drill fails a tar extended header whose size is not plain digits, and refuses a `--max-gb` too large to hold.
+- README checker: inline code cannot hide markup, a code block does not join the text around it, and links that leave the repository count as broken.
+- CI checks out without keeping credentials and stops after 10 minutes. The example workflow does the same, with 30 minutes for a deploy.

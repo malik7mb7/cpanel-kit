@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PHP_DIR = fileURLToPath(new URL("../php", import.meta.url));
@@ -88,6 +88,9 @@ export function sshArgs(inputs, keyFile, hostsFile, command) {
     "-o", `UserKnownHostsFile=${hostsFile}`,
     "-o", "GlobalKnownHostsFile=/dev/null",
     "-o", "ConnectTimeout=30",
+    // A connection that goes silent ends after about two minutes instead of hanging the job.
+    "-o", "ServerAliveInterval=30",
+    "-o", "ServerAliveCountMax=4",
     `${inputs.user}@${inputs.host}`,
     command,
   ];
@@ -129,16 +132,23 @@ export function phpCommand(inputs, dir, args) {
 
 /**
  * Read the JSON result from what the tool printed. If something else was printed
- * before it (a PHP warning that got through, a login banner), the last block that
- * starts at the beginning of a line and parses as an object is used.
+ * before or after it (a PHP warning that got through, a login banner, a logout
+ * message), the last block that starts with "{" at the beginning of a line, ends
+ * with "}" at the beginning of a line, and parses as an object is used.
  */
 export function parseResult(text) {
   const whole = tryParse(text.trim());
   if (whole) return whole;
   const starts = [...text.matchAll(/^\{/gm)].map((m) => m.index).reverse();
+  const ends = [...text.matchAll(/^\}/gm)].map((m) => m.index + 1).reverse();
   for (const start of starts) {
     const found = tryParse(text.slice(start).trim());
     if (found) return found;
+    for (const end of ends) {
+      if (end <= start) break;
+      const block = tryParse(text.slice(start, end));
+      if (block) return block;
+    }
   }
   return null;
 }
@@ -168,7 +178,7 @@ function remoteCommand(inputs, dir) {
   return phpCommand(inputs, dir, args);
 }
 
-function report(result, log) {
+export function report(result, log, command = "deploy") {
   for (const change of result.changes ?? []) log(`  ${change.action.padEnd(7)} ${change.path}`);
   if (result.truncated) log(`Only the first part of long lists is shown (${result.changes_total ?? 0} changes in total).`);
   for (const path of result.restored ?? []) log(`  restore ${path}`);
@@ -179,8 +189,31 @@ function report(result, log) {
   for (const note of result.notes ?? []) log(`Note: ${note}`);
   for (const problem of result.problems ?? []) log(`Stop: ${problem}`);
   if (result.problems?.length) log("Nothing was changed.");
-  else if (!result.applied) log("Dry run: nothing was changed. Set apply to true to make the changes.");
+  else if (command === "rollback") {
+    // Same words as the PHP tool: a rollback uses a backup, it does not make one.
+    log(
+      result.applied
+        ? `Rolled back using backup ${result.backup}.`
+        : `Dry run for backup ${result.backup}: nothing was changed. Set apply to true to roll back.`,
+    );
+  } else if (!result.applied) log("Dry run: nothing was changed. Set apply to true to make the changes.");
   else log(result.backup ? `Done. Backup: ${result.backup}` : "Done. No files needed to change.");
+}
+
+/**
+ * The folder to deploy. It must be the workspace or inside it, also after links
+ * are followed, so that the runner's own files (such as ~/.ssh) are never sent.
+ */
+export function sourceFolder(env, source) {
+  const workspace = resolve(env.GITHUB_WORKSPACE ?? ".");
+  const wanted = resolve(workspace, source);
+  if (!statSync(wanted, { throwIfNoEntry: false })?.isDirectory()) throw new InputError('Input "source" is not a folder.');
+  const real = realpathSync(wanted);
+  const rel = relative(realpathSync(workspace), real);
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new InputError('Input "source" must be a folder inside the workspace.');
+  }
+  return real;
 }
 
 async function healthy(url, fetcher) {
@@ -206,9 +239,7 @@ export async function run(env, { connect = openSsh, log = console.log, fetcher =
   try {
     let release;
     if (inputs.command === "deploy") {
-      const source = resolve(env.GITHUB_WORKSPACE ?? ".", inputs.source);
-      if (!statSync(source, { throwIfNoEntry: false })?.isDirectory()) throw new InputError('Input "source" is not a folder.');
-      release = pack(source, "release.tgz", folder);
+      release = pack(sourceFolder(env, inputs.source), "release.tgz", folder);
     }
     const tool = pack(PHP_DIR, "tool.tgz", folder);
     const ssh = connect(inputs, folder);
@@ -231,7 +262,7 @@ export async function run(env, { connect = openSsh, log = console.log, fetcher =
         log(answer.stdout.trim());
         throw new Error(answer.stderr.trim().slice(0, 1000) || `The tool failed with exit ${answer.code}.`);
       }
-      report(result, log);
+      report(result, log, inputs.command);
       if (answer.code !== 0) return 1;
 
       if (inputs.command === "deploy" && inputs.healthUrl && result.applied && result.backup) {
@@ -246,8 +277,14 @@ export async function run(env, { connect = openSsh, log = console.log, fetcher =
       }
       return 0;
     } finally {
-      const cleanup = ssh(`rm -rf -- ${quote(dir)}`);
-      if (cleanup.code !== 0) log(`Warning: the upload folder could not be removed: ${dir}`);
+      // A failing cleanup must not hide the result or the error of the run.
+      let removed = false;
+      try {
+        removed = ssh(`rm -rf -- ${quote(dir)}`).code === 0;
+      } catch {
+        removed = false;
+      }
+      if (!removed) log(`Warning: the upload folder could not be removed: ${dir}`);
     }
   } finally {
     rmSync(folder, { recursive: true, force: true });

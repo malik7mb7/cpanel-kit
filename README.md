@@ -251,8 +251,11 @@ jobs:
     # Secrets are not given to pull requests from forks, so skip them.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: malik7mb7/cpanel-kit@main # pin to a release tag or commit
         with:
           host: ${{ secrets.CPANEL_SSH_HOST }}
@@ -280,7 +283,7 @@ This workflow shows the plan on pull requests and deploys on pushes to `main`. T
 | `ssh-key` | yes | | Private SSH key, from a repository secret. |
 | `known-hosts` | yes | | Host key lines of the server, as in a `known_hosts` file. |
 | `target` | yes | | Folder relative to the home folder, such as `public_html`. Letters, digits, `_ . / -` only. |
-| `source` | no | `.` | Folder of your repository to deploy. |
+| `source` | no | `.` | Folder of your repository to deploy. It must be inside the workspace, also after links are followed. |
 | `command` | no | `deploy` | `deploy` or `rollback`. |
 | `apply` | no | `false` | `true` makes the changes. |
 | `adopt` | no | `false` | Replaces files that this tool did not deploy. |
@@ -441,7 +444,7 @@ These two archives were small test files made for this page, not backups from cP
 |---|---|---|
 | `--require PATH` | none | A path that must be in the backup. Repeatable. |
 | `--max-age-days N` | off | Fails if the date in the file name is older. The date is read as UTC. |
-| `--max-gb N` | `20` | Limit for everything the drill unpacks, including an inner `homedir.tar` and its content. |
+| `--max-gb N` | `20` | Limit for everything the drill unpacks, including an inner `homedir.tar` and its content. At most `1000000`. |
 | `--workdir DIR` | system temp folder | Where to unpack. A folder inside `public_html` or `www` is refused. |
 | `--strict` | off | Treats warnings as failures. |
 | `--allow-empty-web` | off | Does not fail when `homedir/public_html` has no files (an account without a website). |

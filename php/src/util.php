@@ -147,7 +147,14 @@ function readJson(string $path): ?array
 function removeTree(string $path): void
 {
     clearstatcache(true, $path);
-    if (is_link($path) || is_file($path)) {
+    if (is_link($path)) {
+        // chmod() would follow the link and change the file it points to.
+        if (!@unlink($path)) {
+            @rmdir($path);
+        }
+        return;
+    }
+    if (is_file($path)) {
         @chmod($path, 0600);
         if (!@unlink($path)) {
             @rmdir($path);

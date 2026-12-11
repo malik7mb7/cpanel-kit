@@ -226,7 +226,13 @@ final class Drill
                 $name = $prefix === '' ? $name : "$prefix/$name";
             }
             $name = $pax['path'] ?? $longName ?? $name;
-            $size = isset($pax['size']) ? (int) $pax['size'] : $size;
+            if (isset($pax['size'])) {
+                // Only plain digits: "-1", "1e3" or "12abc" would make the reader lose its place.
+                if (preg_match('/^\d{1,18}$/', $pax['size']) !== 1) {
+                    throw new Refused('The archive is damaged: an extended header has an invalid size.');
+                }
+                $size = (int) $pax['size'];
+            }
             $longName = null;
             $pax = [];
             $entries++;
